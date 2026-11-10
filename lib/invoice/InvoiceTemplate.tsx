@@ -236,7 +236,8 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({ data }) => {
           </View>
           <View style={[styles.metaColumn, styles.metaDivider]}>
             <Text style={styles.metaLabel}>Order ID</Text>
-            <Text style={styles.metaValueBold}>{data.orderId}</Text>
+            {/* Full UUID is ~36 chars with no break points; shrink so it stays in its column. */}
+            <Text style={[styles.metaValueBold, { fontSize: 7.5, marginTop: 3, marginBottom: 6 }]}>{data.orderId}</Text>
             <Text style={styles.metaLabel}>Payment Date</Text>
             <Text style={styles.metaValue}>{data.paymentDate}</Text>
           </View>
