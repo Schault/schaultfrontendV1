@@ -262,8 +262,7 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({ data }) => {
             </Text>
             {addr.country ? <Text style={styles.cardText}>{addr.country}</Text> : null}
             <Text style={[styles.cardText, { fontSize: 8 }]}>
-              {customer.email}
-              {customer.phone ? `  |  ${customer.phone}` : ""}
+              {[customer.email, customer.phone].filter(Boolean).join("  |  ")}
             </Text>
           </View>
           <View style={styles.card}>
@@ -313,8 +312,17 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({ data }) => {
         {/* Payment confirmation + totals */}
         <View style={styles.bottomRow} wrap={false}>
           <View style={styles.confirmCard}>
-            <Text style={[styles.cardTitle, { borderBottomWidth: 0, paddingBottom: 0 }]}>Payment Confirmation</Text>
-            <Text style={styles.confirmText}>Payment received via {data.paymentMethod}.</Text>
+            {data.paymentStatus === "PAID" ? (
+              <>
+                <Text style={[styles.cardTitle, { borderBottomWidth: 0, paddingBottom: 0 }]}>Payment Confirmation</Text>
+                <Text style={styles.confirmText}>Payment received via {data.paymentMethod}.</Text>
+              </>
+            ) : (
+              <>
+                <Text style={[styles.cardTitle, { borderBottomWidth: 0, paddingBottom: 0 }]}>Payment Due</Text>
+                <Text style={styles.confirmText}>Amount due: {inr(data.grandTotal)}. Your order ships once payment is received.</Text>
+              </>
+            )}
             <Text style={styles.confirmText}>Thank you for choosing SCHAULT Modular Footwear.</Text>
           </View>
           <View style={styles.totalsBox}>

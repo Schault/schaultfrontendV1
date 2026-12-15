@@ -31,6 +31,7 @@ export async function cashfree<T = any>(
 
 /** Display label for orders/invoices. Rows without a gateway predate the migration (Razorpay). */
 export function paymentMethodLabel(gateway?: string | null): string {
+  if (gateway === "manual") return "Offline Order (Phone)";
   const name = gateway === "cashfree" ? "Cashfree" : "Razorpay";
   return `${name} (Online Payment)`;
 }
