@@ -5,7 +5,7 @@ import Link from "next/link";
 
 export default function EveryLayerSection() {
   return (
-    <section className="bg-white px-6 py-24 md:px-12 md:py-32 lg:px-24">
+    <section className="bg-gradient-to-b from-[#f1f1f1] to-white px-6 py-24 md:px-12 md:py-32 lg:px-24">
       <motion.div
         initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
