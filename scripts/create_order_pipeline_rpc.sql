@@ -103,33 +103,33 @@ BEGIN
   )
   RETURNING id INTO v_new_order_id;
 
-  -- 6. Insert into order_items with product snapshots
-  FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
-  LOOP
-    INSERT INTO order_items (
-      order_id,
-      variant_id,
-      quantity,
-      unit_price,
-      user_id,
-      product_name,
-      product_image,
-      product_sku,
-      product_size,
-      product_color
-    ) VALUES (
-      v_new_order_id,
-      (v_item->>'variant_id')::UUID,
-      (v_item->>'quantity')::INT,
-      (v_item->>'unit_price')::NUMERIC,
-      p_user_id,
-      v_item->>'product_name',
-      v_item->>'product_image',
-      v_item->>'product_sku',
-      v_item->>'product_size',
-      v_item->>'product_color'
-    );
-  END LOOP;
+  -- 6. Insert into order_items with product snapshots.
+  -- Must be ONE statement: validate_order_total_trigger is FOR EACH STATEMENT and
+  -- checks orders.total == SUM(line_total), so row-by-row inserts fail for 2+ items.
+  INSERT INTO order_items (
+    order_id,
+    variant_id,
+    quantity,
+    unit_price,
+    user_id,
+    product_name,
+    product_image,
+    product_sku,
+    product_size,
+    product_color
+  )
+  SELECT
+    v_new_order_id,
+    (it->>'variant_id')::UUID,
+    (it->>'quantity')::INT,
+    (it->>'unit_price')::NUMERIC,
+    p_user_id,
+    it->>'product_name',
+    it->>'product_image',
+    it->>'product_sku',
+    it->>'product_size',
+    it->>'product_color'
+  FROM jsonb_array_elements(p_items) AS it;
 
   -- 7. Insert into order_status_history
   INSERT INTO order_status_history (
@@ -158,3 +158,10 @@ BEGIN
   );
 END;
 $$;
+
+-- Only the server (service_role) may call this. SECURITY DEFINER + default
+-- PUBLIC execute would let anyone with the anon key create "paid" orders.
+REVOKE EXECUTE ON FUNCTION create_order_pipeline_rpc(UUID, TEXT, TEXT, TEXT, NUMERIC, JSONB, JSONB)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION create_order_pipeline_rpc(UUID, TEXT, TEXT, TEXT, NUMERIC, JSONB, JSONB)
+  TO service_role;

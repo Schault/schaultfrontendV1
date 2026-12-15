@@ -37,10 +37,10 @@ export default function ScrollOverlays() {
       </motion.div>
 
       <motion.div
-        className="scroll-overlay-text absolute inset-0 z-10 flex items-center px-6 md:left-0 md:max-w-md md:px-12 lg:px-24"
+        className="scroll-overlay-text absolute inset-x-0 bottom-0 z-10 flex h-[180px] items-center justify-center px-6 text-center md:top-0 md:h-auto md:max-w-md md:justify-start md:px-12 md:text-left lg:px-24"
         style={{ opacity: headline2Opacity }}
       >
-        <div className="text-left">
+        <div>
           <h2 className="font-inter text-3xl tracking-wide text-black md:text-4xl lg:text-5xl">
             Breathable Upper.
           </h2>
@@ -51,10 +51,10 @@ export default function ScrollOverlays() {
       </motion.div>
 
       <motion.div
-        className="scroll-overlay-text absolute inset-0 z-10 flex items-center px-6 md:right-0 md:left-auto md:max-w-md md:px-12 md:text-right lg:px-24"
+        className="scroll-overlay-text absolute inset-x-0 bottom-0 z-10 flex h-[180px] items-center justify-center px-6 text-center md:top-0 md:left-auto md:h-auto md:max-w-md md:px-12 md:text-right lg:px-24"
         style={{ opacity: headline3Opacity }}
       >
-        <div className="ml-auto text-left md:text-right">
+        <div className="md:ml-auto">
           <h2 className="font-inter text-3xl tracking-wide text-black md:text-4xl lg:text-5xl">
             Durable Grip Sole.
           </h2>

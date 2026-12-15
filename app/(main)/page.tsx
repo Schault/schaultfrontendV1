@@ -1,4 +1,6 @@
-import HeroSwitch from "@/components/HeroSwitch";
+import ShoeScroll from "@/components/ShoeScroll";
+import ScrollProgressBar from "@/components/ScrollProgressBar";
+import ScrollOverlays from "@/components/ScrollOverlays";
 import EveryLayerSection from "@/components/EveryLayerSection";
 import CollectionHero from "@/components/CollectionHero";
 import AboutSection from "@/components/AboutSection";
@@ -14,12 +16,10 @@ export default async function Home() {
   return (
     <main className="bg-[#f1f1f1]">
       <WaitlistBanner />
-      {/* <ShoeScroll>
+      <ShoeScroll>
         <ScrollProgressBar />
         <ScrollOverlays />
-      </ShoeScroll> */}
-
-      <HeroSwitch />
+      </ShoeScroll>
       <EveryLayerSection />
 
       {/* Section A - THE SYSTEM */}

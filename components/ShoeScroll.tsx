@@ -16,32 +16,33 @@ import {
   type MotionValue,
 } from "framer-motion";
 
-if (typeof window !== "undefined" && !("requestIdleCallback" in window)) {
-  (window as any).requestIdleCallback = (cb: Function) =>
-    setTimeout(() => cb({ timeRemaining: () => 50 }), 1);
-  (window as any).cancelIdleCallback = (id: number) => clearTimeout(id);
-}
-
 const SEQUENCE_PATH = "/sequence";
 const FRAME_PREFIX = "ezgif-frame-";
   const FRAME_EXT = "jpg";
 const TOTAL_FRAMES = 240;
-const INITIAL_PRELOAD = 10;
-const BATCH_SIZE = 15;
-const PRELOAD_AHEAD = 20;
-
-const IDLE_CHUNK_SIZE = 5;
-const IDLE_SCROLL_TIMEOUT = 2000;
+const LOAD_CONCURRENCY = 6;
+// Per-rAF easing toward the scroll target. Smooths touch scrolling, which Lenis doesn't smooth.
+const FRAME_LERP = 0.15;
 
 // Vertical offset (in CSS pixels) to push the rendered shoe below the
 // fixed waitlist banner + navbar so they never crop the product.
 const TOP_OFFSET_PX = 0;
 const NAVBAR_HEIGHT = 122; // strip (47px) + navbar (75px)
 const HERO_TEXT_HEIGHT = 180; // px for the bottom text container
+const EDGE_FADE = 0.06; // fraction of frame size blended into bg; >~0.08 starts washing out the shoe tips
 
 function getFramePath(i: number): string {
   return `${SEQUENCE_PATH}/${FRAME_PREFIX}${String(i + 1).padStart(3, "0")}.${FRAME_EXT}`;
 }
+
+// Coarse-to-fine: every 32nd frame first, then 16th, ... so the whole scroll range
+// is roughly covered early and the nearest-loaded fallback never lags far behind.
+const LOAD_ORDER = (() => {
+  const seen = new Set<number>();
+  for (let step = 32; step >= 1; step /= 2)
+    for (let i = 0; i < TOTAL_FRAMES; i += step) seen.add(i);
+  return Array.from(seen);
+})();
 
 type ScrollContextValue = {
   scrollProgress: MotionValue<number>;
@@ -67,12 +68,8 @@ export default function ShoeScroll({
   const loadedFramesRef = useRef(new Set<number>());
   const currentFrameRef = useRef(0);
   const rafRef = useRef<number>(0);
-  const isDrawingRef = useRef(false);
-
-  const idleCallbackRef = useRef<number | null>(null);
-  const isScrollingRef = useRef<boolean>(false);
-  const idleLoadIndexRef = useRef<number>(INITIAL_PRELOAD); // frames 0-9 requested in Phase 1
-  const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const targetFrameRef = useRef(0);
+  const smoothFrameRef = useRef(0);
 
   const [ready, setReady] = useState(false);
 
@@ -147,114 +144,68 @@ export default function ShoeScroll({
     ctx.fillRect(0, 0, logicalW, logicalH);
     ctx.drawImage(img, x, y, drawW, drawH);
 
+    // Feather frame edges into the page bg so the vignetted frame has no visible seam
+    const fx = drawW * EDGE_FADE;
+    const fy = drawH * EDGE_FADE;
+    const edges: [number, number, number, number, number, number, number, number][] = [
+      [x, y, x, y + fy, x, y, drawW, fy],
+      [x, y + drawH, x, y + drawH - fy, x, y + drawH - fy, drawW, fy],
+      [x, y, x + fx, y, x, y, fx, drawH],
+      [x + drawW, y, x + drawW - fx, y, x + drawW - fx, y, fx, drawH],
+    ];
+    for (const [gx0, gy0, gx1, gy1, rx, ry, rw, rh] of edges) {
+      const g = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+      g.addColorStop(0, "rgba(241,241,241,1)");
+      g.addColorStop(1, "rgba(241,241,241,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(rx, ry, rw, rh);
+    }
+
     currentFrameRef.current = Math.min(
       Math.max(0, Math.round(index)),
       TOTAL_FRAMES - 1
     );
-    isDrawingRef.current = false;
   }, []);
 
-  const loadBatch = useCallback((startIndex: number, size: number) => {
-    const endIndex = Math.min(startIndex + size, TOTAL_FRAMES);
-    const promises: Promise<void>[] = [];
-
-    for (let i = startIndex; i < endIndex; i++) {
-      if (!loadedFramesRef.current.has(i) && !framesRef.current[i]) {
-        promises.push(
-          new Promise<void>((resolve) => {
-            const img = new Image();
-            img.onload = () => {
-              loadedFramesRef.current.add(i);
-              resolve();
-            };
-            img.onerror = () => {
-              console.warn(`Failed to load frame ${i}`);
-              resolve();
-            };
-            img.src = getFramePath(i);
-            framesRef.current[i] = img;
-          })
-        );
-      }
-    }
-
-    return Promise.all(promises);
-  }, []);
-
-  const startIdleLoading = useCallback(() => {
-    if (isScrollingRef.current) return;
-    if (loadedFramesRef.current.size >= TOTAL_FRAMES) return;
-
-    if (idleCallbackRef.current !== null) {
-      (window as any).cancelIdleCallback(idleCallbackRef.current);
-    }
-
-    idleCallbackRef.current = (window as any).requestIdleCallback(
-      (deadline: any) => {
-        if (isScrollingRef.current) return;
-
-        let loadedInThisChunk = 0;
-        while (
-          loadedInThisChunk < IDLE_CHUNK_SIZE &&
-          idleLoadIndexRef.current < TOTAL_FRAMES &&
-          deadline.timeRemaining() > 0
-        ) {
-          const i = idleLoadIndexRef.current;
-          if (!loadedFramesRef.current.has(i) && !framesRef.current[i]) {
-            const img = new Image();
-            img.onload = () => loadedFramesRef.current.add(i);
-            img.onerror = () => {
-              console.warn(`Failed idle load ${i}`);
-            };
-            img.src = getFramePath(i);
-            framesRef.current[i] = img;
-            loadedInThisChunk++;
-          }
-          idleLoadIndexRef.current++;
-        }
-
-        if (
-          loadedFramesRef.current.size < TOTAL_FRAMES &&
-          idleLoadIndexRef.current < TOTAL_FRAMES
-        ) {
-          startIdleLoading();
-        }
-      },
-      { timeout: 5000 }
-    );
-  }, []);
-
-  // STEP 1: PRELOAD FIRST 10 FRAMES ON MOUNT
+  // Load frame 0, show it, then stream the rest coarse-to-fine regardless of scrolling.
   useEffect(() => {
-    let isMounted = true;
+    let alive = true;
+    const queue = LOAD_ORDER.slice(1);
 
-    loadBatch(0, INITIAL_PRELOAD).then(() => {
-      if (!isMounted) return;
+    const loadFrame = (i: number) =>
+      new Promise<void>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          loadedFramesRef.current.add(i);
+          // Replace a fallback frame if this is the one we're sitting on
+          if (alive && i === Math.round(targetFrameRef.current)) drawFrame(i);
+          resolve();
+        };
+        img.onerror = () => {
+          console.warn(`Failed to load frame ${i}`);
+          resolve();
+        };
+        img.src = getFramePath(i);
+        framesRef.current[i] = img;
+      });
+
+    const worker = async () => {
+      while (alive && queue.length) await loadFrame(queue.shift()!);
+    };
+
+    loadFrame(0).then(() => {
+      if (!alive) return;
       resizeCanvas();
-
-      setTimeout(() => {
-        if (!isMounted) return;
-        drawFrame(0);
-        setReady(true);
-
-        // Begin Phase 3 idle loading after initial load
-        scrollTimeoutRef.current = setTimeout(() => {
-          isScrollingRef.current = false;
-          startIdleLoading();
-        }, IDLE_SCROLL_TIMEOUT);
-      }, 50);
+      drawFrame(0);
+      setReady(true);
+      for (let w = 0; w < LOAD_CONCURRENCY; w++) worker();
     });
 
     return () => {
-      isMounted = false;
-      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-      if (idleCallbackRef.current !== null) {
-        (window as any).cancelIdleCallback(idleCallbackRef.current);
-      }
+      alive = false;
+      cancelAnimationFrame(rafRef.current);
     };
-  }, [loadBatch, resizeCanvas, drawFrame, startIdleLoading]);
-
-
+  }, [resizeCanvas, drawFrame]);
 
   useEffect(() => {
     if (!ready) return;
@@ -266,43 +217,20 @@ export default function ShoeScroll({
     return () => window.removeEventListener("resize", handleResize);
   }, [ready, resizeCanvas, drawFrame]);
 
+  const tick = useCallback(() => {
+    const target = targetFrameRef.current;
+    let cur = smoothFrameRef.current + (target - smoothFrameRef.current) * FRAME_LERP;
+    if (Math.abs(target - cur) < 0.05) cur = target;
+    smoothFrameRef.current = cur;
+
+    if (Math.round(cur) !== currentFrameRef.current) drawFrame(cur);
+    rafRef.current = cur === target ? 0 : requestAnimationFrame(tick);
+  }, [drawFrame]);
+
   useMotionValueEvent(scrollYProgress, "change", (progress) => {
     scrollProgress.set(progress);
-
-    if (!ready) return;
-
-    // SCROLL PAUSE/RESUME IDLE LOAD LOGIC
-    isScrollingRef.current = true;
-    if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-    if (idleCallbackRef.current !== null) {
-      (window as any).cancelIdleCallback(idleCallbackRef.current);
-      idleCallbackRef.current = null;
-    }
-
-    scrollTimeoutRef.current = setTimeout(() => {
-      isScrollingRef.current = false;
-      startIdleLoading();
-    }, IDLE_SCROLL_TIMEOUT);
-
-    const targetIndex = Math.min(
-      Math.max(Math.round(progress * (TOTAL_FRAMES - 1)), 0),
-      TOTAL_FRAMES - 1
-    );
-
-    // BATCH LOADING AHEAD STRATEGY (PHASE 2)
-    const aheadIndex = Math.min(targetIndex + PRELOAD_AHEAD, TOTAL_FRAMES - 1);
-    if (!loadedFramesRef.current.has(aheadIndex)) {
-      loadBatch(targetIndex, BATCH_SIZE);
-    }
-
-    if (isDrawingRef.current) return;
-    if (targetIndex === currentFrameRef.current) return;
-
-    isDrawingRef.current = true;
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => {
-      drawFrame(targetIndex);
-    });
+    targetFrameRef.current = progress * (TOTAL_FRAMES - 1);
+    if (ready && !rafRef.current) rafRef.current = requestAnimationFrame(tick);
   });
 
   return (
@@ -319,7 +247,7 @@ export default function ShoeScroll({
           style={{
             position: "sticky",
             top: 0,
-            height: "100vh",
+            height: "100svh", // svh: keeps bottom text above mobile browser toolbar
             width: "100%",
             overflow: "hidden",
             backgroundColor: "#f1f1f1",
@@ -327,7 +255,7 @@ export default function ShoeScroll({
         >
           <canvas
             ref={canvasRef}
-            className={`transition-opacity duration-[1000ms] ${
+            className={`transition-opacity duration-300 ${
               ready ? "opacity-100" : "opacity-0"
             }`}
             style={{
